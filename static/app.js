@@ -1,23 +1,32 @@
 /* ── State ─────────────────────────────────────────────── */
-let apiKey = localStorage.getItem('capture_api_key') || '';
+let token = localStorage.getItem('capture_token') || '';
+let currentUser = null;
 let nodes = [];
 let edges = [];
+let allUsers = [];
+let myGroups = [];
 let dragSrcId = null;
-let linkMode = null; // id of node waiting for a link target
+let linkMode = null;
+let shareNodeId = null;
 
 /* ── API ───────────────────────────────────────────────── */
 const api = {
   async req(method, path, body) {
-    const res = await fetch(`/api${path}`, {
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const res = await fetch(path.startsWith('/auth') ? path : `/api${path}`, {
       method,
-      headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey },
+      headers,
       body: body ? JSON.stringify(body) : undefined,
     });
     if (res.status === 401) { logout(); return null; }
-    if (!res.ok) throw new Error(`${method} ${path} → ${res.status}`);
+    if (!res.ok) throw Object.assign(new Error(`${res.status}`), { status: res.status });
     if (res.status === 204) return null;
     return res.json();
   },
+  login: (username, password) => api.req('POST', '/auth/token', { username, password }),
+  register: (username, password) => api.req('POST', '/auth/register', { username, password }),
+  me: () => api.req('GET', '/auth/me'),
   listNodes: () => api.req('GET', '/nodes'),
   createNode: (content, parent_id = null) => api.req('POST', '/nodes', { content, parent_id }),
   updateNode: (id, patch) => api.req('PATCH', `/nodes/${id}`, patch),
@@ -25,47 +34,104 @@ const api = {
   listEdges: () => api.req('GET', '/edges'),
   createEdge: (from_id, to_id, kind) => api.req('POST', '/edges', { from_id, to_id, kind }),
   delEdge: (id) => api.req('DELETE', `/edges/${id}`),
+  listUsers: () => api.req('GET', '/users'),
+  listGroups: () => api.req('GET', '/groups'),
+  createGroup: (name) => api.req('POST', '/groups', { name }),
+  deleteGroup: (id) => api.req('DELETE', `/groups/${id}`),
+  listMembers: (id) => api.req('GET', `/groups/${id}/members`),
+  addMember: (groupId, userId) => api.req('POST', `/groups/${groupId}/members`, { user_id: userId }),
+  removeMember: (groupId, userId) => api.req('DELETE', `/groups/${groupId}/members/${userId}`),
+  listShares: (nodeId) => api.req('GET', `/nodes/${nodeId}/shares`),
+  createShare: (nodeId, body) => api.req('POST', `/nodes/${nodeId}/shares`, body),
+  deleteShare: (nodeId, shareId) => api.req('DELETE', `/nodes/${nodeId}/shares/${shareId}`),
 };
 
-/* ── Auth ──────────────────────────────────────────────── */
-document.getElementById('auth-btn').onclick = tryLogin;
-document.getElementById('api-key-input').addEventListener('keydown', e => {
-  if (e.key === 'Enter') tryLogin();
+/* ── Auth screen ───────────────────────────────────────── */
+let authMode = 'login';
+
+document.getElementById('tab-login').onclick = () => setAuthMode('login');
+document.getElementById('tab-register').onclick = () => setAuthMode('register');
+
+function setAuthMode(mode) {
+  authMode = mode;
+  document.getElementById('tab-login').classList.toggle('active', mode === 'login');
+  document.getElementById('tab-register').classList.toggle('active', mode === 'register');
+  document.getElementById('auth-btn').textContent = mode === 'login' ? 'Log ind' : 'Opret konto';
+  document.getElementById('auth-error').classList.add('hidden');
+}
+
+document.getElementById('auth-btn').onclick = tryAuth;
+['auth-username', 'auth-password'].forEach(id => {
+  document.getElementById(id).addEventListener('keydown', e => {
+    if (e.key === 'Enter') tryAuth();
+  });
 });
 
-async function tryLogin() {
-  apiKey = document.getElementById('api-key-input').value.trim();
+async function tryAuth() {
+  const username = document.getElementById('auth-username').value.trim();
+  const password = document.getElementById('auth-password').value;
+  const errEl = document.getElementById('auth-error');
+  errEl.classList.add('hidden');
+
+  if (!username || !password) {
+    errEl.textContent = 'Udfyld brugernavn og adgangskode';
+    errEl.classList.remove('hidden');
+    return;
+  }
+
   try {
-    const result = await api.listNodes();
-    if (result === null) return;
-    localStorage.setItem('capture_api_key', apiKey);
-    nodes = result;
-    edges = (await api.listEdges()) || [];
-    showApp();
-  } catch {
-    document.getElementById('auth-error').classList.remove('hidden');
+    if (authMode === 'register') {
+      await api.register(username, password);
+    }
+    const data = await api.login(username, password);
+    if (!data) return;
+    token = data.access_token;
+    localStorage.setItem('capture_token', token);
+    await bootApp();
+  } catch (e) {
+    const msg = authMode === 'register'
+      ? (e.status === 409 ? 'Brugernavnet er optaget' : e.status === 422 ? 'Brugernavn (2-50 tegn) og adgangskode (min. 8 tegn)' : 'Fejl ved oprettelse')
+      : 'Forkert brugernavn eller adgangskode';
+    errEl.textContent = msg;
+    errEl.classList.remove('hidden');
   }
 }
 
 function logout() {
-  localStorage.removeItem('capture_api_key');
-  apiKey = '';
+  localStorage.removeItem('capture_token');
+  token = '';
+  currentUser = null;
   document.getElementById('app').classList.add('hidden');
   document.getElementById('auth-screen').classList.remove('hidden');
-  document.getElementById('api-key-input').value = '';
+  document.getElementById('auth-username').value = '';
+  document.getElementById('auth-password').value = '';
 }
 
 document.getElementById('btn-logout').onclick = logout;
 
 async function boot() {
-  if (!apiKey) return;
+  if (!token) return;
+  await bootApp();
+}
+
+async function bootApp() {
   try {
-    [nodes, edges] = await Promise.all([api.listNodes(), api.listEdges()]);
-    if (nodes === null) return;
+    [currentUser, nodes, edges, allUsers, myGroups] = await Promise.all([
+      api.me(),
+      api.listNodes(),
+      api.listEdges(),
+      api.listUsers(),
+      api.listGroups(),
+    ]);
+    if (!currentUser) return;
     edges = edges || [];
+    allUsers = allUsers || [];
+    myGroups = myGroups || [];
+    document.getElementById('user-label').textContent = currentUser.username;
     showApp();
   } catch {
-    localStorage.removeItem('capture_api_key');
+    localStorage.removeItem('capture_token');
+    token = '';
   }
 }
 
@@ -83,13 +149,18 @@ document.getElementById('btn-organize').onclick = async () => {
   edges = edges || [];
   switchTab('organize');
 };
+document.getElementById('btn-groups').onclick = async () => {
+  myGroups = await api.listGroups() || [];
+  switchTab('groups');
+};
 
 function switchTab(tab) {
-  document.getElementById('capture-view').classList.toggle('hidden', tab !== 'capture');
-  document.getElementById('organize-view').classList.toggle('hidden', tab !== 'organize');
-  document.getElementById('btn-capture').classList.toggle('active', tab === 'capture');
-  document.getElementById('btn-organize').classList.toggle('active', tab === 'organize');
+  ['capture', 'organize', 'groups'].forEach(t => {
+    document.getElementById(`${t}-view`).classList.toggle('hidden', t !== tab);
+    document.getElementById(`btn-${t}`).classList.toggle('active', t === tab);
+  });
   if (tab === 'organize') renderTree();
+  if (tab === 'groups') renderGroups();
   if (tab === 'capture') {
     renderCapture();
     document.getElementById('capture-input').focus();
@@ -200,10 +271,8 @@ async function finishLink(toId) {
   if (!linkMode || linkMode === toId) { cancelLinkMode(); return; }
   const fromId = linkMode;
   cancelLinkMode();
-
   const kind = await pickKind();
   if (!kind) return;
-
   const edge = await api.createEdge(fromId, toId, kind);
   if (!edge) return;
   edges.push(edge);
@@ -227,14 +296,181 @@ function pickKind() {
   });
 }
 
+/* ── Share modal ───────────────────────────────────────── */
+async function openShareModal(nodeId) {
+  shareNodeId = nodeId;
+  const modal = document.getElementById('share-modal');
+  modal.classList.remove('hidden');
+  await refreshShareList();
+  updateShareTargetSelect();
+}
+
+async function refreshShareList() {
+  const shares = await api.listShares(shareNodeId) || [];
+  const el = document.getElementById('share-list');
+  if (!shares.length) {
+    el.innerHTML = '<p class="no-shares">Ikke delt med nogen</p>';
+    return;
+  }
+  el.innerHTML = shares.map(s => {
+    const who = s.shared_with_username
+      ? `Bruger: ${esc(s.shared_with_username)}`
+      : s.shared_with_group_name
+        ? `Gruppe: ${esc(s.shared_with_group_name)}`
+        : 'Alle (offentlig)';
+    const perm = s.can_edit ? 'kan redigere' : 'kan se';
+    return `<div class="share-entry" data-share-id="${s.id}">
+      <span>${who} — ${perm}</span>
+      <button class="share-del-btn" data-share-id="${s.id}">✕</button>
+    </div>`;
+  }).join('');
+
+  el.querySelectorAll('.share-del-btn').forEach(btn => {
+    btn.onclick = async () => {
+      await api.deleteShare(shareNodeId, btn.dataset.shareId);
+      await refreshShareList();
+    };
+  });
+}
+
+function updateShareTargetSelect() {
+  const type = document.getElementById('share-target-type').value;
+  const sel = document.getElementById('share-target-id');
+  if (type === 'public') {
+    sel.classList.add('hidden');
+    return;
+  }
+  sel.classList.remove('hidden');
+  if (type === 'user') {
+    const others = allUsers.filter(u => u.id !== currentUser?.id);
+    sel.innerHTML = others.map(u => `<option value="${u.id}">${esc(u.username)}</option>`).join('');
+  } else {
+    sel.innerHTML = myGroups.map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('');
+  }
+}
+
+document.getElementById('share-target-type').onchange = updateShareTargetSelect;
+
+document.getElementById('share-add-btn').onclick = async () => {
+  const type = document.getElementById('share-target-type').value;
+  const targetId = document.getElementById('share-target-id').value;
+  const canEdit = document.getElementById('share-can-edit').checked;
+
+  const body = { can_edit: canEdit };
+  if (type === 'user') body.shared_with_user_id = targetId;
+  if (type === 'group') body.shared_with_group_id = targetId;
+
+  try {
+    await api.createShare(shareNodeId, body);
+    await refreshShareList();
+  } catch (e) {
+    alert('Kunne ikke dele: ' + e.message);
+  }
+};
+
+document.getElementById('share-close-btn').onclick = () => {
+  document.getElementById('share-modal').classList.add('hidden');
+  shareNodeId = null;
+};
+
+/* ── Groups view ───────────────────────────────────────── */
+document.getElementById('new-group-btn').onclick = async () => {
+  const name = prompt('Gruppenavn:');
+  if (!name?.trim()) return;
+  const g = await api.createGroup(name.trim());
+  if (!g) return;
+  myGroups.push(g);
+  renderGroups();
+};
+
+function renderGroups() {
+  const el = document.getElementById('groups-list');
+  if (!myGroups.length) {
+    el.innerHTML = '<p class="no-groups">Ingen grupper endnu</p>';
+    return;
+  }
+  el.innerHTML = '';
+  myGroups.forEach(g => {
+    const card = document.createElement('div');
+    card.className = 'group-card';
+    card.innerHTML = `
+      <div class="group-header">
+        <strong>${esc(g.name)}</strong>
+        <div class="group-actions">
+          <button class="group-members-btn" data-id="${g.id}">Medlemmer</button>
+          ${g.created_by === currentUser?.id ? `<button class="group-del-btn" data-id="${g.id}">Slet</button>` : ''}
+        </div>
+      </div>
+      <div class="group-members-list" id="members-${g.id}" style="display:none"></div>
+    `;
+    el.appendChild(card);
+
+    card.querySelector('.group-members-btn').onclick = () => toggleMembers(g.id);
+    const delBtn = card.querySelector('.group-del-btn');
+    if (delBtn) {
+      delBtn.onclick = async () => {
+        if (!confirm(`Slet gruppen "${g.name}"?`)) return;
+        await api.deleteGroup(g.id);
+        myGroups = myGroups.filter(x => x.id !== g.id);
+        renderGroups();
+      };
+    }
+  });
+}
+
+async function toggleMembers(groupId) {
+  const el = document.getElementById(`members-${groupId}`);
+  if (el.style.display !== 'none') { el.style.display = 'none'; return; }
+  const members = await api.listMembers(groupId) || [];
+  const group = myGroups.find(g => g.id === groupId);
+  const isOwner = group?.created_by === currentUser?.id;
+  const others = allUsers.filter(u => !members.find(m => m.id === u.id));
+
+  el.innerHTML = `
+    <ul class="member-list">
+      ${members.map(m => `
+        <li>${esc(m.username)}
+          ${isOwner && m.id !== currentUser?.id ? `<button class="member-del-btn" data-uid="${m.id}" data-gid="${groupId}">fjern</button>` : ''}
+        </li>
+      `).join('')}
+    </ul>
+    ${isOwner && others.length ? `
+      <div class="add-member-row">
+        <select id="add-member-select-${groupId}">
+          ${others.map(u => `<option value="${u.id}">${esc(u.username)}</option>`).join('')}
+        </select>
+        <button class="add-member-btn" data-gid="${groupId}">Tilføj</button>
+      </div>
+    ` : ''}
+  `;
+  el.style.display = 'block';
+
+  el.querySelectorAll('.member-del-btn').forEach(btn => {
+    btn.onclick = async () => {
+      await api.removeMember(btn.dataset.gid, btn.dataset.uid);
+      await toggleMembers(groupId);
+      await toggleMembers(groupId);
+    };
+  });
+  el.querySelectorAll('.add-member-btn').forEach(btn => {
+    btn.onclick = async () => {
+      const uid = document.getElementById(`add-member-select-${groupId}`).value;
+      await api.addMember(groupId, uid);
+      await toggleMembers(groupId);
+      await toggleMembers(groupId);
+    };
+  });
+}
+
 /* ── Render node ───────────────────────────────────────── */
 function renderNode(node) {
   const nodeEdges = edges.filter(e => e.from_id === node.id || e.to_id === node.id);
+  const isOwner = !node.owner_id || node.owner_id === currentUser?.id;
 
   const wrap = document.createElement('div');
   wrap.className = 'tree-node';
   wrap.dataset.id = node.id;
-  wrap.draggable = true;
+  wrap.draggable = isOwner;
 
   const row = document.createElement('div');
   row.className = 'node-row';
@@ -250,36 +486,43 @@ function renderNode(node) {
   const actions = document.createElement('div');
   actions.className = 'node-actions';
 
-  const editBtn = document.createElement('button');
-  editBtn.textContent = 'rediger';
-  editBtn.onclick = e => { e.stopPropagation(); startEdit(node, label, editBtn); };
+  if (isOwner) {
+    const editBtn = document.createElement('button');
+    editBtn.textContent = 'rediger';
+    editBtn.onclick = e => { e.stopPropagation(); startEdit(node, label, editBtn); };
 
-  const addChildBtn = document.createElement('button');
-  addChildBtn.className = 'node-add-child';
-  addChildBtn.textContent = '+ barn';
-  addChildBtn.onclick = e => { e.stopPropagation(); addChild(node.id, childrenEl); };
+    const addChildBtn = document.createElement('button');
+    addChildBtn.className = 'node-add-child';
+    addChildBtn.textContent = '+ barn';
+    addChildBtn.onclick = e => { e.stopPropagation(); addChild(node.id, childrenEl); };
 
-  const linkBtn = document.createElement('button');
-  linkBtn.textContent = '⇝ link';
-  linkBtn.title = 'Opret relation til anden node';
-  linkBtn.onclick = e => { e.stopPropagation(); startLinkMode(node.id); };
+    const linkBtn = document.createElement('button');
+    linkBtn.textContent = '⇝ link';
+    linkBtn.title = 'Opret relation til anden node';
+    linkBtn.onclick = e => { e.stopPropagation(); startLinkMode(node.id); };
 
-  const delBtn = document.createElement('button');
-  delBtn.textContent = 'slet';
-  delBtn.onclick = async e => {
-    e.stopPropagation();
-    if (!confirm(`Slet "${node.content}"?`)) return;
-    await api.delNode(node.id);
-    nodes = nodes.filter(n => n.id !== node.id);
-    edges = edges.filter(e => e.from_id !== node.id && e.to_id !== node.id);
-    renderTree();
-  };
+    const shareBtn = document.createElement('button');
+    shareBtn.textContent = '⇒ del';
+    shareBtn.title = 'Del denne node';
+    shareBtn.onclick = e => { e.stopPropagation(); openShareModal(node.id); };
 
-  actions.append(editBtn, addChildBtn, linkBtn, delBtn);
+    const delBtn = document.createElement('button');
+    delBtn.textContent = 'slet';
+    delBtn.onclick = async e => {
+      e.stopPropagation();
+      if (!confirm(`Slet "${node.content}"?`)) return;
+      await api.delNode(node.id);
+      nodes = nodes.filter(n => n.id !== node.id);
+      edges = edges.filter(e => e.from_id !== node.id && e.to_id !== node.id);
+      renderTree();
+    };
+
+    actions.append(editBtn, addChildBtn, linkBtn, shareBtn, delBtn);
+  }
+
   row.append(toggle, label, actions);
   wrap.appendChild(row);
 
-  // Edge badges
   if (nodeEdges.length) {
     const edgeList = document.createElement('div');
     edgeList.className = 'edge-list';
@@ -292,17 +535,19 @@ function renderNode(node) {
       badge.className = `edge-badge edge-${edge.kind}`;
       const arrow = isFrom ? '→' : '←';
       badge.textContent = `${arrow} ${KIND_LABELS[edge.kind] || edge.kind}: ${otherLabel}`;
-      const removeBtn = document.createElement('button');
-      removeBtn.className = 'edge-remove';
-      removeBtn.textContent = '✕';
-      removeBtn.title = 'Fjern relation';
-      removeBtn.onclick = async ev => {
-        ev.stopPropagation();
-        await api.delEdge(edge.id);
-        edges = edges.filter(e => e.id !== edge.id);
-        renderTree();
-      };
-      badge.appendChild(removeBtn);
+      if (isOwner) {
+        const removeBtn = document.createElement('button');
+        removeBtn.className = 'edge-remove';
+        removeBtn.textContent = '✕';
+        removeBtn.title = 'Fjern relation';
+        removeBtn.onclick = async ev => {
+          ev.stopPropagation();
+          await api.delEdge(edge.id);
+          edges = edges.filter(e => e.id !== edge.id);
+          renderTree();
+        };
+        badge.appendChild(removeBtn);
+      }
       edgeList.appendChild(badge);
     });
     wrap.appendChild(edgeList);
@@ -321,19 +566,19 @@ function renderNode(node) {
     toggle.textContent = hidden ? '▸' : '▾';
   };
 
-  // Click in link mode = pick target
   row.addEventListener('click', () => {
     if (linkMode && linkMode !== node.id) finishLink(node.id);
   });
 
-  // Drag-and-drop for hierarchy
-  wrap.addEventListener('dragstart', e => {
-    if (linkMode) { e.preventDefault(); return; }
-    dragSrcId = node.id;
-    wrap.classList.add('dragging');
-    e.dataTransfer.effectAllowed = 'move';
-  });
-  wrap.addEventListener('dragend', () => wrap.classList.remove('dragging'));
+  if (isOwner) {
+    wrap.addEventListener('dragstart', e => {
+      if (linkMode) { e.preventDefault(); return; }
+      dragSrcId = node.id;
+      wrap.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+    });
+    wrap.addEventListener('dragend', () => wrap.classList.remove('dragging'));
+  }
   row.addEventListener('dragover', e => { e.preventDefault(); row.classList.add('drag-over'); });
   row.addEventListener('dragleave', () => row.classList.remove('drag-over'));
   row.addEventListener('drop', async e => {

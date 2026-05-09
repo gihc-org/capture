@@ -10,9 +10,14 @@
   <div id="auth-screen" class="screen">
     <div class="auth-box">
       <h1>Capture</h1>
-      <input type="password" id="api-key-input" placeholder="API-nøgle" autocomplete="current-password">
+      <div class="auth-tabs">
+        <button id="tab-login" class="auth-tab active">Log ind</button>
+        <button id="tab-register" class="auth-tab">Opret konto</button>
+      </div>
+      <input type="text" id="auth-username" placeholder="Brugernavn" autocomplete="username">
+      <input type="password" id="auth-password" placeholder="Adgangskode" autocomplete="current-password">
       <button id="auth-btn">Log ind</button>
-      <p id="auth-error" class="error hidden">Forkert API-nøgle</p>
+      <p id="auth-error" class="error hidden"></p>
     </div>
   </div>
 
@@ -21,8 +26,12 @@
       <nav>
         <button id="btn-capture" class="tab active">Capture</button>
         <button id="btn-organize" class="tab">Organiser</button>
+        <button id="btn-groups" class="tab">Grupper</button>
       </nav>
-      <button id="btn-logout" title="Log ud">✕</button>
+      <div class="header-right">
+        <span id="user-label" class="user-label"></span>
+        <button id="btn-logout" title="Log ud">Log ud</button>
+      </div>
     </header>
 
     <div id="link-banner" class="link-banner hidden">
@@ -45,6 +54,13 @@
       </div>
       <div id="tree-root" class="tree"></div>
     </main>
+
+    <main id="groups-view" class="hidden">
+      <div class="groups-toolbar">
+        <button id="new-group-btn">+ Ny gruppe</button>
+      </div>
+      <div id="groups-list"></div>
+    </main>
   </div>
 
   <div id="kind-modal" class="modal hidden">
@@ -54,6 +70,28 @@
       <button data-kind="modsiger">modsiger</button>
       <button data-kind="relaterer_til">relaterer til</button>
       <button id="kind-cancel" class="cancel-btn">Annuller</button>
+    </div>
+  </div>
+
+  <div id="share-modal" class="modal hidden">
+    <div class="modal-box share-modal-box">
+      <p class="modal-title">Del node</p>
+      <div id="share-list"></div>
+      <hr class="share-divider">
+      <p class="modal-subtitle">Tilføj deling</p>
+      <select id="share-target-type">
+        <option value="user">Bruger</option>
+        <option value="group">Gruppe</option>
+        <option value="public">Alle (offentlig)</option>
+      </select>
+      <select id="share-target-id" class="hidden"></select>
+      <label class="share-edit-label">
+        <input type="checkbox" id="share-can-edit"> Kan redigere
+      </label>
+      <div class="share-actions">
+        <button id="share-add-btn">Del</button>
+        <button id="share-close-btn" class="cancel-btn">Luk</button>
+      </div>
     </div>
   </div>
 

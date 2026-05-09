@@ -116,21 +116,18 @@
 
     # ── Smoke test ─────────────────────────────────────────────────────────────
 
-    - name: Vent på test notes-API
+    - name: Vent på test notes-API (auth check)
       ansible.builtin.uri:
         url: "https://{{ test_notes_domain }}/api/nodes"
-        headers:
-          x-api-key: "{{ vault_notes_api_key }}"
-        status_code: [200]
+        status_code: [401]
       register: notes_ready
       retries: 24
       delay: 10
-      until: notes_ready.status == 200
+      until: notes_ready.status == 401
 
     - name: Kør smoke test mod test
       ansible.builtin.command:
         cmd: >
           bash {{ notes_dir }}/scripts/smoke-test.sh
           https://{{ test_notes_domain }}
-          {{ vault_notes_api_key }}
       changed_when: false

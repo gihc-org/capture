@@ -55,23 +55,20 @@
           up -d --build notes-beta
         chdir: "{{ notes_dir }}"
 
-    - name: Vent på beta notes-API
+    - name: Vent på beta notes-API (auth check)
       ansible.builtin.uri:
         url: "https://{{ beta_notes_domain }}/api/nodes"
-        headers:
-          x-api-key: "{{ vault_notes_api_key }}"
-        status_code: [200]
+        status_code: [401]
       register: beta_ready
       retries: 24
       delay: 10
-      until: beta_ready.status == 200
+      until: beta_ready.status == 401
 
     - name: Smoke test mod beta
       ansible.builtin.command:
         cmd: >
           bash {{ notes_dir }}/scripts/smoke-test.sh
           https://{{ beta_notes_domain }}
-          {{ vault_notes_api_key }}
       changed_when: false
 
     # ── Prod ───────────────────────────────────────────────────────────────────
@@ -85,21 +82,18 @@
           up -d --build notes
         chdir: "{{ notes_dir }}"
 
-    - name: Vent på prod notes-API
+    - name: Vent på prod notes-API (auth check)
       ansible.builtin.uri:
         url: "https://{{ notes_domain }}/api/nodes"
-        headers:
-          x-api-key: "{{ vault_notes_api_key }}"
-        status_code: [200]
+        status_code: [401]
       register: prod_ready
       retries: 24
       delay: 10
-      until: prod_ready.status == 200
+      until: prod_ready.status == 401
 
     - name: Smoke test mod prod
       ansible.builtin.command:
         cmd: >
           bash {{ notes_dir }}/scripts/smoke-test.sh
           https://{{ notes_domain }}
-          {{ vault_notes_api_key }}
       changed_when: false

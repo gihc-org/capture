@@ -1,5 +1,5 @@
 use anyhow::Result;
-use capture::{app, db, AppState};
+use capture::{app, config::Config, db, AppState};
 use std::net::SocketAddr;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
@@ -15,16 +15,11 @@ async fn main() -> Result<()> {
         .with(tracing_subscriber::fmt::layer())
         .init();
 
-    let database_url =
-        std::env::var("DATABASE_URL").unwrap_or_else(|_| "sqlite://capture.db".to_string());
-    let api_key = std::env::var("API_KEY").expect("API_KEY must be set");
-    let port: u16 = std::env::var("PORT")
-        .ok()
-        .and_then(|p| p.parse().ok())
-        .unwrap_or(3000);
+    let config = Config::from_env();
+    let port = config.port;
 
-    let db = db::connect(&database_url).await?;
-    let state = AppState { db, api_key };
+    let db = db::connect(&config.database_url).await?;
+    let state = AppState { db, config };
     let router = app(state);
 
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
