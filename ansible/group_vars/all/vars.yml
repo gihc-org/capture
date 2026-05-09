@@ -1,0 +1,12 @@
+domain: gihc.online
+simply_account: "{{ vault_simply_account }}"
+simply_api_key: "{{ vault_simply_api_key }}"
+acme_email: kristian.n.jensen@gmail.com
+vps_ip: "65.109.233.92"
+
+platform_dir: /opt/platform
+notes_dir: /opt/notes
+
+notes_domain: "notes.apps.gihc.online"
+test_notes_domain: "test.notes.apps.gihc.online"
+beta_notes_domain: "beta.notes.apps.gihc.online"

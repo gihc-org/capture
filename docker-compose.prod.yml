@@ -1,0 +1,33 @@
+# Produktionskonfiguration — bruges af Ansible:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+services:
+  notes:
+    networks:
+      - platform_net
+
+  notes-test:
+    build: .
+    restart: unless-stopped
+    env_file: .env.test
+    volumes:
+      - notes_test_data:/app/data
+    networks:
+      - platform_net
+
+  notes-beta:
+    build: .
+    restart: unless-stopped
+    env_file: .env.beta
+    volumes:
+      - notes_beta_data:/app/data
+    networks:
+      - platform_net
+
+networks:
+  platform_net:
+    name: platform_net
+    external: true
+
+volumes:
+  notes_test_data:
+  notes_beta_data:

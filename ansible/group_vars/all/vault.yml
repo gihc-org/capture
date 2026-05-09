@@ -1,0 +1,9 @@
+# Kryptér med: ansible-vault encrypt ansible/group_vars/all/vault.yml
+#
+# Indhold der skal krypteres:
+# vault_notes_api_key: <stærk-tilfældig-streng>
+# vault_simply_account: <simply-account>
+# vault_simply_api_key: <simply-api-key>
+vault_notes_api_key: SKIFT-MIG
+vault_simply_account: SKIFT-MIG
+vault_simply_api_key: SKIFT-MIG

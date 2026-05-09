@@ -1,0 +1,105 @@
+---
+# Promovér notes til beta og prod.
+# Køres efter vellykkede tests — se deploy-test.yml.
+#
+# Brug:
+#   ansible-playbook ansible/deploy-promote.yml -i ansible/inventory.yml --ask-vault-pass
+
+- name: Promovér notes til beta og prod
+  hosts: gihc_vps
+
+  tasks:
+    # ── Beta ───────────────────────────────────────────────────────────────────
+
+    - name: Skriv beta .env
+      ansible.builtin.template:
+        src: templates/env-beta.j2
+        dest: "{{ notes_dir }}/.env.beta"
+        mode: "0600"
+
+    - name: Hent DNS records fra Simply.com
+      ansible.builtin.uri:
+        url: "https://api.simply.com/2/my/products/{{ domain }}/dns/records/"
+        method: GET
+        url_username: "{{ simply_account }}"
+        url_password: "{{ simply_api_key }}"
+        force_basic_auth: true
+      register: simply_records
+
+    - name: Opret A-record for beta.notes.apps.gihc.online (hvis mangler)
+      ansible.builtin.uri:
+        url: "https://api.simply.com/2/my/products/{{ domain }}/dns/records/"
+        method: POST
+        url_username: "{{ simply_account }}"
+        url_password: "{{ simply_api_key }}"
+        force_basic_auth: true
+        body_format: json
+        body:
+          type: A
+          name: "beta.notes.apps"
+          data: "{{ vps_ip }}"
+          ttl: 3600
+        status_code: [200, 201]
+      when: >-
+        simply_records.json.records
+        | selectattr('type', 'equalto', 'A')
+        | selectattr('name', 'equalto', 'beta.notes.apps')
+        | list | length == 0
+
+    - name: Byg og start notes-beta
+      ansible.builtin.command:
+        cmd: >
+          docker compose
+          -f docker-compose.yml
+          -f docker-compose.prod.yml
+          up -d --build notes-beta
+        chdir: "{{ notes_dir }}"
+
+    - name: Vent på beta notes-API
+      ansible.builtin.uri:
+        url: "https://{{ beta_notes_domain }}/api/nodes"
+        headers:
+          x-api-key: "{{ vault_notes_api_key }}"
+        status_code: [200]
+      register: beta_ready
+      retries: 24
+      delay: 10
+      until: beta_ready.status == 200
+
+    - name: Smoke test mod beta
+      ansible.builtin.command:
+        cmd: >
+          bash {{ notes_dir }}/scripts/smoke-test.sh
+          https://{{ beta_notes_domain }}
+          {{ vault_notes_api_key }}
+      changed_when: false
+
+    # ── Prod ───────────────────────────────────────────────────────────────────
+
+    - name: Byg og start notes (prod)
+      ansible.builtin.command:
+        cmd: >
+          docker compose
+          -f docker-compose.yml
+          -f docker-compose.prod.yml
+          up -d --build notes
+        chdir: "{{ notes_dir }}"
+
+    - name: Vent på prod notes-API
+      ansible.builtin.uri:
+        url: "https://{{ notes_domain }}/api/nodes"
+        headers:
+          x-api-key: "{{ vault_notes_api_key }}"
+        status_code: [200]
+      register: prod_ready
+      retries: 24
+      delay: 10
+      until: prod_ready.status == 200
+
+    - name: Smoke test mod prod
+      ansible.builtin.command:
+        cmd: >
+          bash {{ notes_dir }}/scripts/smoke-test.sh
+          https://{{ notes_domain }}
+          {{ vault_notes_api_key }}
+      changed_when: false

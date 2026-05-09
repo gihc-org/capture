@@ -1,0 +1,12 @@
+services:
+  notes:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    env_file: .env
+    volumes:
+      - notes_data:/app/data
+
+volumes:
+  notes_data:
