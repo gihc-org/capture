@@ -19,7 +19,7 @@ const VALID_KINDS: &[&str] = &["inspireret_af", "modsiger", "relaterer_til"];
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/edges", get(list_edges).post(create_edge))
-        .route("/edges/{id}", axum::routing::delete(delete_edge))
+        .route("/edges/:id", axum::routing::delete(delete_edge))
 }
 
 async fn list_edges(

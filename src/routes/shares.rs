@@ -16,9 +16,9 @@ use crate::{
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route("/nodes/{id}/shares", get(list_shares).post(create_share))
+        .route("/nodes/:id/shares", get(list_shares).post(create_share))
         .route(
-            "/nodes/{id}/shares/{share_id}",
+            "/nodes/:id/shares/:share_id",
             axum::routing::delete(delete_share),
         )
 }

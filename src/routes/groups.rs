@@ -17,13 +17,13 @@ use crate::{
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/groups", get(list_groups).post(create_group))
-        .route("/groups/{id}", axum::routing::delete(delete_group))
+        .route("/groups/:id", axum::routing::delete(delete_group))
         .route(
-            "/groups/{id}/members",
+            "/groups/:id/members",
             get(list_members).post(add_member),
         )
         .route(
-            "/groups/{id}/members/{user_id}",
+            "/groups/:id/members/:user_id",
             axum::routing::delete(remove_member),
         )
 }

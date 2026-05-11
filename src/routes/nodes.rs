@@ -17,7 +17,7 @@ use crate::{
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/nodes", get(list_nodes).post(create_node))
-        .route("/nodes/{id}", axum::routing::patch(update_node).delete(delete_node))
+        .route("/nodes/:id", axum::routing::patch(update_node).delete(delete_node))
 }
 
 const VISIBLE_CTE: &str = "
