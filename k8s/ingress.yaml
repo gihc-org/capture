@@ -1,0 +1,24 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: capture
+  namespace: capture
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-staging
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - capture.test.gihc.online
+      secretName: capture-test-gihc-online-tls
+  rules:
+    - host: capture.test.gihc.online
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: capture
+                port:
+                  number: 80

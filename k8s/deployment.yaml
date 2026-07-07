@@ -1,0 +1,43 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: capture
+  namespace: capture
+spec:
+  replicas: 1
+  # PVC'en er ReadWriteOnce — en rolling update ville forsøge at mounte den i
+  # to pods samtidig og hænge. Recreate dræber den gamle pod først.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: capture
+  template:
+    metadata:
+      labels:
+        app: capture
+    spec:
+      containers:
+        - name: capture
+          image: ghcr.io/gihc-org/capture:latest
+          ports:
+            - containerPort: 3000
+          env:
+            - name: DATABASE_URL
+              value: sqlite:/app/data/capture.db
+            - name: JWT_EXPIRE_HOURS
+              value: "168"
+            - name: PORT
+              value: "3000"
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: capture-test
+                  key: jwt-secret
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: capture-data
