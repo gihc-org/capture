@@ -122,36 +122,11 @@ nav { display: flex; gap: 0.5rem; }
 
 #capture-save { align-self: flex-end; }
 
-#recent-list {
-  list-style: none;
-  margin-top: 1.5rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.recent-item {
-  background: var(--surface);
-  border-radius: var(--radius);
-  padding: 0.7rem 1rem;
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 1rem;
-  animation: fadeIn 0.2s ease;
-}
-
-.recent-item .content { flex: 1; white-space: pre-wrap; word-break: break-word; }
-.recent-item .meta { color: var(--muted); font-size: 0.75rem; flex-shrink: 0; }
-
-@keyframes fadeIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; } }
-
-/* Organize view */
-#organize-view { padding: 1rem 1.5rem; }
-
+/* Tree (organiser) */
 .organize-toolbar {
   display: flex;
   gap: 0.5rem;
+  margin-top: 1.5rem;
   margin-bottom: 1rem;
 }
 

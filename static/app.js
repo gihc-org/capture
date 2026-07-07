@@ -138,16 +138,15 @@ async function bootApp() {
 function showApp() {
   document.getElementById('auth-screen').classList.add('hidden');
   document.getElementById('app').classList.remove('hidden');
-  renderCapture();
+  renderTree();
   document.getElementById('capture-input').focus();
 }
 
 /* ── Tab switching ─────────────────────────────────────── */
-document.getElementById('btn-capture').onclick = () => switchTab('capture');
-document.getElementById('btn-organize').onclick = async () => {
+document.getElementById('btn-capture').onclick = async () => {
   [nodes, edges] = await Promise.all([api.listNodes(), api.listEdges()]);
   edges = edges || [];
-  switchTab('organize');
+  switchTab('capture');
 };
 document.getElementById('btn-groups').onclick = async () => {
   myGroups = await api.listGroups() || [];
@@ -155,14 +154,13 @@ document.getElementById('btn-groups').onclick = async () => {
 };
 
 function switchTab(tab) {
-  ['capture', 'organize', 'groups'].forEach(t => {
+  ['capture', 'groups'].forEach(t => {
     document.getElementById(`${t}-view`).classList.toggle('hidden', t !== tab);
     document.getElementById(`btn-${t}`).classList.toggle('active', t === tab);
   });
-  if (tab === 'organize') renderTree();
   if (tab === 'groups') renderGroups();
   if (tab === 'capture') {
-    renderCapture();
+    renderTree();
     document.getElementById('capture-input').focus();
   }
 }
@@ -185,21 +183,8 @@ async function saveCapture() {
   const node = await api.createNode(content);
   if (!node) return;
   nodes.unshift(node);
-  renderCapture();
+  renderTree();
   input.focus();
-}
-
-function renderCapture() {
-  const list = document.getElementById('recent-list');
-  const recent = [...nodes]
-    .sort((a, b) => b.created_at.localeCompare(a.created_at))
-    .slice(0, 20);
-  list.innerHTML = recent.map(n => `
-    <li class="recent-item" data-id="${n.id}">
-      <span class="content">${esc(n.content)}</span>
-      <span class="meta">${timeAgo(n.created_at)}</span>
-    </li>
-  `).join('');
 }
 
 /* ── Organize mode ─────────────────────────────────────── */
@@ -223,8 +208,11 @@ function buildTree(nodes) {
       roots.push(map[n.id]);
     }
   });
-  const sort = arr => { arr.sort((a, b) => a.position - b.position); arr.forEach(n => sort(n.children)); };
-  sort(roots);
+  // Børn beholder deres manuelt organiserede rækkefølge (position), men
+  // rod-noder vises nyeste først, så en frisk tanke straks er synlig øverst.
+  const sortChildren = arr => { arr.sort((a, b) => a.position - b.position); arr.forEach(n => sortChildren(n.children)); };
+  roots.forEach(n => sortChildren(n.children));
+  roots.sort((a, b) => b.created_at.localeCompare(a.created_at));
   const orphans = nodes.filter(n => n.parent_id && !map[n.parent_id]);
   return { roots, orphans };
 }
@@ -475,9 +463,11 @@ function renderNode(node) {
   const row = document.createElement('div');
   row.className = 'node-row';
 
+  const hasChildren = node.children && node.children.length > 0;
+
   const toggle = document.createElement('button');
   toggle.className = 'toggle-btn';
-  toggle.textContent = node.children && node.children.length ? '▾' : ' ';
+  toggle.textContent = hasChildren ? '▸' : ' ';
 
   const label = document.createElement('span');
   label.className = 'node-label';
@@ -555,8 +545,9 @@ function renderNode(node) {
 
   const childrenEl = document.createElement('div');
   childrenEl.className = 'children';
-  if (node.children && node.children.length) {
+  if (hasChildren) {
     node.children.forEach(c => childrenEl.appendChild(renderNode(c)));
+    childrenEl.classList.add('hidden');
   }
   wrap.appendChild(childrenEl);
 
@@ -640,15 +631,6 @@ async function addChild(parentId, childrenEl) {
 /* ── Helpers ───────────────────────────────────────────── */
 function esc(str) {
   return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
-function timeAgo(iso) {
-  const diff = Date.now() - new Date(iso).getTime();
-  const s = Math.floor(diff / 1000);
-  if (s < 60) return 'lige nu';
-  if (s < 3600) return `${Math.floor(s / 60)} min siden`;
-  if (s < 86400) return `${Math.floor(s / 3600)} t siden`;
-  return `${Math.floor(s / 86400)} d siden`;
 }
 
 /* ── Boot ──────────────────────────────────────────────── */
